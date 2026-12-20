@@ -1,0 +1,37 @@
+{
+  "name": "vibecode_rescue_crew",
+  "version": "1.0.0",
+  "description": "Vibe-Code Rescue Crew using @future-agi/omega-* agents",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "ts-node src/index.ts",
+    "night-shift": "ts-node src/index.ts --night-shift",
+    "test": "jest demo-target"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/COLL-NOBEL/VibeCode_Rescue.git"
+  },
+  "keywords": [
+    "omega",
+    "agents",
+    "sonarqube",
+    "refactoring",
+    "night-shift"
+  ],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@future-agi/omega-core": "^1.8.3",
+    "@future-agi/omega-memory": "^1.8.3",
+    "@future-agi/omega-sdk": "^1.8.3",
+    "dotenv": "^16.4.5"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "jest": "^29.7.0",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.3.3"
+  }
+}
