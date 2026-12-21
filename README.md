@@ -4,9 +4,9 @@ An autonomous, crash-safe multi-agent code rescue system built with **TypeScript
 
 ## Architecture & Collaborating Agents
 
-1. **Debt Scout (`DebtScoutAgent`)**: Queries the SonarQube Cloud API (`SONAR_TOKEN`, `SONAR_PROJECT_KEY`, `SONAR_ORG`) for open bugs, vulnerabilities, and code smells, with a robust local fallback scanning `demo-target/`.
-2. **Refactor Engineer (`RefactorEngineerAgent`)**: Processes one technical debt issue at a time, performing clean refactoring without breaking existing behavior.
-3. **Regression Judge (`RegressionJudgeAgent`)**: Runs the test suite (`npm test`), automatically reverts changes if tests fail, and compiles a comprehensive **`MORNING_REPORT.md`**.
+1. **Debt Scout (`DebtScoutAgent`)**: Queries the SonarQube Cloud API (`SONAR_TOKEN`, `SONAR_PROJECT_KEY`, `SONAR_ORG`) for open bugs, vulnerabilities, and code smells, with a robust local fallback scanning `TARGET_REPO_PATH`.
+2. **Refactor Engineer (`RefactorEngineerAgent`)**: Processes technical debt issues one at a time using standalone headless `tirion` execution with memory-informed retry context.
+3. **Regression Judge (`RegressionJudgeAgent`)**: Runs the test suite (`npm test`), performs atomic single-file rollbacks on test failure, records verdicts in Omega memory, and compiles the executive **`MORNING_REPORT.md`**.
 
 ---
 
@@ -17,11 +17,16 @@ An autonomous, crash-safe multi-agent code rescue system built with **TypeScript
    npm install
    ```
 
-2. **Configure Environment:**
-   Copy `.env.example` to `.env` and fill in your SonarQube credentials (optional; local `demo-target/` scanning runs out-of-the-box without SonarQube credentials):
+2. **Build TypeScript Project:**
    ```bash
-   cp .env.example .env
+   npm run build
    ```
+
+3. **Configure Environment:**
+   Copy `.env.example` to `.env` and configure optional variables:
+   - `TARGET_REPO_PATH`: Path to external repository (defaults to current working directory / `demo-target/`).
+   - `MAX_ISSUES_PER_CYCLE`: Maximum issues to process per cycle (default: `2` in night-shift mode, `10` in single-run mode).
+   - SonarQube credentials (`SONAR_TOKEN`, `SONAR_PROJECT_KEY`, `SONAR_ORG`).
 
 ---
 
@@ -32,7 +37,7 @@ An autonomous, crash-safe multi-agent code rescue system built with **TypeScript
   npm start
   ```
 
-- **Night-Shift Scheduled Loop (Every 15 minutes):**
+- **Night-Shift Scheduled Loop (Every 15 minutes, paced):**
   ```bash
   npm run night-shift
   ```
@@ -44,15 +49,22 @@ An autonomous, crash-safe multi-agent code rescue system built with **TypeScript
 
 ---
 
-## Crash-Safe Checkpoint & Resilience Test ("Pull-the-Plug" Test)
+## Multi-Project Support & Safe Git Branching
+
+- When `TARGET_REPO_PATH` points to an **external repository**, the rescue crew automatically checks out or creates a dedicated isolated branch (`vibe-rescue/night-shift`) before making any edits, protecting `main`.
+- When targeting the local workspace (`TARGET_REPO_PATH` empty or current dir), it operates directly on the current branch for seamless hackathon self-demos.
+
+---
+
+## Crash-Safe Checkpoint & Resilience ("Pull-the-Plug" Test)
 
 1. Start a rescue run:
    ```bash
    npm start
    ```
-2. While processing issues, press `Ctrl+C` or terminate the process mid-job.
-3. Inspect `state/checkpoint.json` to verify completed issue IDs and state.
-4. Restart the process:
+2. Interrupt the process mid-job (`Ctrl+C`).
+3. Inspect `state/checkpoint.json` and `state/memory.json` to verify state and failure memory.
+4. Restart:
    ```bash
    npm start
    ```
@@ -61,5 +73,5 @@ An autonomous, crash-safe multi-agent code rescue system built with **TypeScript
 ---
 
 ## Logs & Reports
-- **Run Logs:** Detailed timestamped logs are saved in `runs/`.
-- **Morning Report:** Summary of fixed and reverted items is generated at `MORNING_REPORT.md`.
+- **Run Logs:** Detailed timestamped logs in `runs/`.
+- **Morning Report:** Executive briefing in `MORNING_REPORT.md` featuring `git diff --stat`, SonarQube issue severities, and memory-informed retry notes.

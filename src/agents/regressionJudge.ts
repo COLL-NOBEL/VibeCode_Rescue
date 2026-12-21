@@ -31,29 +31,45 @@ export class RegressionJudgeAgent {
         });
     }
 
-    public verifyAndJudge(issue: CodeIssue): boolean {
+    public async verifyAndJudge(issue: CodeIssue): Promise<boolean> {
         this.logger.log('AGENT', `Regression Judge verifying changes for issue ${issue.id} in ${issue.file}...`);
 
+        let passed = false;
         try {
             execSync('npm test', { cwd: this.targetRepoPath, stdio: 'pipe', timeout: 45000 });
             this.logger.log('INFO', `Tests passed successfully for issue ${issue.id}. Change accepted.`);
-            return true;
+            passed = true;
         } catch (err: any) {
             this.logger.log('WARN', `Tests failed for issue ${issue.id}. Reverting single file: ${issue.file}`, err?.message || err);
             try {
                 execFileSync('git', ['checkout', '--', issue.file], {
                     cwd: this.targetRepoPath,
-                    encoding: 'utf-8'
+                    encoding: 'utf-8',
+                    shell: process.platform === 'win32'
                 });
                 this.logger.log('INFO', `Successfully rolled back ${issue.file}.`);
             } catch (gitErr) {
                 this.logger.log('ERROR', `Failed to rollback file ${issue.file}:`, gitErr);
                 try {
-                    execFileSync('git', ['checkout', '.'], { cwd: this.targetRepoPath, encoding: 'utf-8' });
+                    execFileSync('git', ['checkout', '.'], { cwd: this.targetRepoPath, encoding: 'utf-8', shell: process.platform === 'win32' });
                 } catch {}
             }
-            return false;
+            passed = false;
         }
+
+        // Record verdict in memory store per requirement 2
+        try {
+            await this.memoryStore.put({
+                scope: 'workspace',
+                content: `Verdict for issue ${issue.id} in ${issue.file}: ${passed ? 'FIXED' : 'REVERTED'}`,
+                tags: ['verdict', passed ? 'fixed' : 'reverted', issue.id],
+                importance: 0.9
+            });
+        } catch (memErr) {
+            this.logger.log('WARN', 'Failed to store verification verdict in memory store:', memErr);
+        }
+
+        return passed;
     }
 
     public async runHealthAudit(): Promise<boolean> {
@@ -75,7 +91,8 @@ export class RegressionJudgeAgent {
         try {
             diffStat = execFileSync('git', ['diff', '--stat'], {
                 cwd: this.targetRepoPath,
-                encoding: 'utf-8'
+                encoding: 'utf-8',
+                shell: process.platform === 'win32'
             });
         } catch {
             diffStat = 'No git diff stats available.';
@@ -112,9 +129,9 @@ export class RegressionJudgeAgent {
         }
 
         content += `\n## Pull Request & Branch Summary\n`;
-        content += `All successful fixes have been isolated on the dedicated branch \`vibe-rescue/night-shift\`.  \n`;
-        content += `To review and merge into \`main\`, execute:\n`;
-        content += `\`\`\`bash\ngit checkout vibe-rescue/night-shift\ngit diff main\n\`\`\`\n\n`;
+        content += `All successful fixes have been isolated on the dedicated branch \`vibe-rescue/night-shift\` (when targeting external repos).\n`;
+        content += `To review changes, execute:\n`;
+        content += `\`\`\`bash\ngit diff main\n\`\`\`\n\n`;
 
         content += `## Items Needing Human Review\n`;
         const pendingOrReverted = results.filter(r => r.status === 'REVERTED' || r.status === 'PENDING');

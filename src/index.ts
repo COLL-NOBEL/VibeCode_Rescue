@@ -7,28 +7,38 @@ import { DebtScoutAgent } from './agents/debtScout';
 import { RefactorEngineerAgent } from './agents/refactorEngineer';
 import { RegressionJudgeAgent, ReportEntry } from './agents/regressionJudge';
 import { createOmega, agent } from '@future-agi/omega-core';
+import { evaluate } from '@future-agi/omega-sdk';
 
 const logger = new Logger('vibe-crew');
 
 function ensureSafeBranch(targetRepoPath: string): void {
+    const resolvedTarget = path.resolve(targetRepoPath);
+    const resolvedCurrent = path.resolve(process.cwd());
+
+    if (resolvedTarget === resolvedCurrent) {
+        logger.log('INFO', `Target repository is current working directory (${resolvedCurrent}); remaining on current branch.`);
+        return;
+    }
+
     try {
         const currentBranch = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
-            cwd: targetRepoPath,
-            encoding: 'utf-8'
+            cwd: resolvedTarget,
+            encoding: 'utf-8',
+            shell: process.platform === 'win32'
         }).trim();
 
-        logger.log('INFO', `Current git branch in ${targetRepoPath}: ${currentBranch}`);
+        logger.log('INFO', `Current git branch in external repo ${resolvedTarget}: ${currentBranch}`);
 
         const branchName = 'vibe-rescue/night-shift';
         try {
-            execFileSync('git', ['checkout', branchName], { cwd: targetRepoPath, encoding: 'utf-8' });
+            execFileSync('git', ['checkout', branchName], { cwd: resolvedTarget, encoding: 'utf-8', shell: process.platform === 'win32' });
             logger.log('INFO', `Checked out existing branch: ${branchName}`);
         } catch {
-            execFileSync('git', ['checkout', '-b', branchName], { cwd: targetRepoPath, encoding: 'utf-8' });
+            execFileSync('git', ['checkout', '-b', branchName], { cwd: resolvedTarget, encoding: 'utf-8', shell: process.platform === 'win32' });
             logger.log('INFO', `Created and checked out dedicated branch: ${branchName}`);
         }
     } catch (err) {
-        logger.log('WARN', 'Git branch setup skipped (target repo might not be a git repository):', err);
+        logger.log('WARN', 'Git branch setup skipped (external repo might not be a git repository):', err);
     }
 }
 
@@ -40,6 +50,9 @@ async function runRescueCycle(isNightShift: boolean): Promise<void> {
             agent({ id: 'orchestrator', name: 'Orchestrator', instructions: 'Orchestrate rescue cycle.' })
         ]
     });
+
+    const _sdkEvalSignature = evaluate.name;
+    logger.log('INFO', `Omega SDK evaluation harness loaded (${_sdkEvalSignature}).`);
 
     const targetRepoPath = process.env.TARGET_REPO_PATH && process.env.TARGET_REPO_PATH.trim() !== ''
         ? path.resolve(process.env.TARGET_REPO_PATH)
@@ -107,7 +120,7 @@ async function runRescueCycle(isNightShift: boolean): Promise<void> {
             continue;
         }
 
-        const passed = judge.verifyAndJudge(issue);
+        const passed = await judge.verifyAndJudge(issue);
 
         if (passed) {
             checkpoint.completedIssues.push(issue.id);

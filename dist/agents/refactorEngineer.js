@@ -56,10 +56,10 @@ class RefactorEngineerAgent {
         this.logger.log('AGENT', `Refactor Engineer processing issue ${issue.id} in ${issue.file}: ${issue.message}`);
         let memoryContext = '';
         try {
-            const memoryKey = `fail-${issue.id}`;
-            const stored = await this.memoryStore.get(memoryKey);
-            if (stored && stored.content) {
-                memoryContext = `\n[IMPORTANT] Past failed attempts for this issue: ${stored.content}. Do not repeat these approaches!`;
+            const searchResults = await this.memoryStore.search({ text: issue.id, scopes: ['workspace', 'global'] });
+            if (searchResults && searchResults.length > 0) {
+                const matchedContents = searchResults.map(r => r.record.content);
+                memoryContext = `\n[IMPORTANT] Past failed attempts or memory records for this issue: ${JSON.stringify(matchedContents)}. Do not repeat these approaches!`;
             }
         }
         catch {
@@ -73,7 +73,8 @@ class RefactorEngineerAgent {
             const result = (0, child_process_1.execFileSync)('tirion', ['--prompt', prompt], {
                 cwd: this.targetRepoPath,
                 timeout: 180000,
-                encoding: 'utf-8'
+                encoding: 'utf-8',
+                shell: process.platform === 'win32'
             });
             this.logger.log('INFO', `Tirion execution output for ${issue.id}:`, result);
         }
@@ -93,16 +94,17 @@ class RefactorEngineerAgent {
             return false;
         }
         try {
-            const statusOutput = (0, child_process_1.execFileSync)('git', ['status', '--porcelain'], {
+            const statusOutput = (0, child_process_1.execFileSync)('git', ['status', '--porcelain', '--', issue.file], {
                 cwd: this.targetRepoPath,
-                encoding: 'utf-8'
+                encoding: 'utf-8',
+                shell: process.platform === 'win32'
             });
             const hasChanges = statusOutput.trim().length > 0;
             if (!hasChanges) {
-                this.logger.log('WARN', `Tirion completed but produced no file changes for issue ${issue.id}`);
+                this.logger.log('WARN', `Tirion completed but produced no file changes for issue ${issue.file}`);
                 return false;
             }
-            this.logger.log('INFO', `Verified code modifications for issue ${issue.id} via git status.`);
+            this.logger.log('INFO', `Verified code modifications for issue ${issue.id} in ${issue.file} via git status.`);
             return true;
         }
         catch (gitErr) {
