@@ -1,72 +1,83 @@
-import * as fs from 'fs';
 import * as path from 'path';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import { Logger } from '../utils/logger';
 import { createOmega, agent } from '@future-agi/omega-core';
+import { FileMemoryStore } from '@future-agi/omega-memory';
 import { CodeIssue } from './debtScout';
 
 export class RefactorEngineerAgent {
     private logger: Logger;
+    private targetRepoPath: string;
+    private memoryStore: FileMemoryStore;
 
-    constructor(logger: Logger) {
+    constructor(logger: Logger, targetRepoPath: string = process.cwd()) {
         this.logger = logger;
+        this.targetRepoPath = targetRepoPath;
+        this.memoryStore = new FileMemoryStore(path.join(process.cwd(), 'state', 'memory.json'));
+        createOmega({
+            agents: [
+                agent({ id: 'refactor-engineer', name: 'RefactorEngineer', instructions: 'Refactor code issues cleanly.' })
+            ]
+        });
     }
 
-    public async refactorIssue(issue: CodeIssue): Promise<boolean> {
+    public async refactorIssue(issue: CodeIssue, priorFailures: string[] = []): Promise<boolean> {
         this.logger.log('AGENT', `Refactor Engineer processing issue ${issue.id} in ${issue.file}: ${issue.message}`);
 
+        let memoryContext = '';
         try {
-            const prompt = `Fix the following code issue in ${issue.file}: "${issue.message}". Ensure all unit tests continue to pass and refactor cleanly.`;
-            this.logger.log('INFO', `Invoking tirion headless prompt for issue ${issue.id}...`);
-            try {
-                execSync(`npx tirion --prompt "${prompt}" --headless`, { stdio: 'inherit', timeout: 30000 });
-            } catch (cliErr) {
-                this.logger.log('WARN', 'Tirion CLI invocation skipped or failed; applying direct expert refactoring fix.', cliErr);
-                this.applyManualFix(issue);
+            const memoryKey = `fail-${issue.id}`;
+            const stored = await this.memoryStore.get(memoryKey);
+            if (stored && stored.content) {
+                memoryContext = `\n[IMPORTANT] Past failed attempts for this issue: ${stored.content}. Do not repeat these approaches!`;
             }
-        } catch (err) {
-            this.logger.log('ERROR', `Error during refactoring issue ${issue.id}:`, err);
-            this.applyManualFix(issue);
+        } catch {
+            if (priorFailures.length > 0) {
+                memoryContext = `\n[IMPORTANT] Past failed attempts for this issue: ${JSON.stringify(priorFailures)}. Do not repeat these approaches!`;
+            }
         }
 
-        return true;
-    }
+        const prompt = `Fix the following code issue in ${issue.file}: "${issue.message}". Severity: ${issue.severity}. Type: ${issue.type}.${memoryContext} Ensure all unit tests pass and refactor cleanly without breaking existing behavior.`;
 
-    private applyManualFix(issue: CodeIssue): void {
-        const filePath = path.resolve(process.cwd(), issue.file);
-        if (!fs.existsSync(filePath)) {
-            this.logger.log('WARN', `File not found for manual fix: ${filePath}`);
-            return;
+        this.logger.log('INFO', `Invoking standalone headless tirion CLI for issue ${issue.id}...`);
+
+        try {
+            const result = execFileSync('tirion', ['--prompt', prompt], {
+                cwd: this.targetRepoPath,
+                timeout: 180000,
+                encoding: 'utf-8'
+            });
+            this.logger.log('INFO', `Tirion execution output for ${issue.id}:`, result);
+        } catch (err: any) {
+            this.logger.log('ERROR', `Tirion execution failed or timed out for issue ${issue.id}:`, err?.message || err);
+            try {
+                await this.memoryStore.put({
+                    scope: 'workspace',
+                    content: JSON.stringify({ issueId: issue.id, error: err?.message || String(err), timestamp: new Date().toISOString() }),
+                    tags: ['failure', issue.id],
+                    importance: 0.8
+                });
+            } catch (memErr) {
+                this.logger.log('WARN', 'Failed to store failure in memory store:', memErr);
+            }
+            return false;
         }
 
-        let content = fs.readFileSync(filePath, 'utf-8');
-        let modified = false;
-
-        if (issue.id.includes('local-vars') || issue.message.includes('var ')) {
-            content = content.replace(/\bvar /g, 'let ');
-            modified = true;
-        }
-
-        if (issue.id.includes('local-log') || issue.message.includes('Console.log')) {
-            content = content.replace(/console\.log\([^)]*\);?/g, '// Removed debug log');
-            modified = true;
-        }
-
-        if (issue.id.includes('local-bug-div') || issue.message.includes('division by zero')) {
-            content = content.replace(/return a \/ b;/g, 'if (b === 0) { throw new Error("Division by zero"); }\n    return a / b;');
-            modified = true;
-        }
-
-        if (issue.id.includes('local-sec') || issue.message.includes('password')) {
-            content = content.replace(/user\.password == password/g, 'user.password === password /* TODO: use hashed comparison */');
-            modified = true;
-        }
-
-        if (modified) {
-            fs.writeFileSync(filePath, content, 'utf-8');
-            this.logger.log('INFO', `Applied manual refactoring fix to ${issue.file}`);
-        } else {
-            this.logger.log('INFO', `No automated text transform applied for ${issue.id}, but marked as processed.`);
+        try {
+            const statusOutput = execFileSync('git', ['status', '--porcelain'], {
+                cwd: this.targetRepoPath,
+                encoding: 'utf-8'
+            });
+            const hasChanges = statusOutput.trim().length > 0;
+            if (!hasChanges) {
+                this.logger.log('WARN', `Tirion completed but produced no file changes for issue ${issue.id}`);
+                return false;
+            }
+            this.logger.log('INFO', `Verified code modifications for issue ${issue.id} via git status.`);
+            return true;
+        } catch (gitErr) {
+            this.logger.log('ERROR', 'Failed to run git status verification:', gitErr);
+            return false;
         }
     }
 }

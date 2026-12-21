@@ -3,8 +3,10 @@ import * as path from 'path';
 
 export interface CheckpointData {
     completedIssues: string[];
+    failedAttempts: Record<string, string[]>; // issueId -> array of error messages
     currentIssueId?: string;
-    lastRunTimestamp: string;
+    cyclesCompleted: number;
+    lastUpdated: string;
     status: 'idle' | 'running' | 'paused' | 'completed';
 }
 
@@ -25,7 +27,9 @@ export function loadCheckpoint(): CheckpointData {
     }
     return {
         completedIssues: [],
-        lastRunTimestamp: new Date().toISOString(),
+        failedAttempts: {},
+        cyclesCompleted: 0,
+        lastUpdated: new Date().toISOString(),
         status: 'idle'
     };
 }
@@ -35,8 +39,10 @@ export function saveCheckpoint(data: CheckpointData): void {
         if (!fs.existsSync(CHECKPOINT_DIR)) {
             fs.mkdirSync(CHECKPOINT_DIR, { recursive: true });
         }
-        data.lastRunTimestamp = new Date().toISOString();
-        fs.writeFileSync(CHECKPOINT_FILE, JSON.stringify(data, null, 2), 'utf-8');
+        data.lastUpdated = new Date().toISOString();
+        const tmpFile = CHECKPOINT_FILE + '.tmp';
+        fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2), 'utf-8');
+        fs.renameSync(tmpFile, CHECKPOINT_FILE);
     } catch (error) {
         console.error('Error saving checkpoint:', error);
     }
