@@ -39,10 +39,15 @@ export class RefactorEngineerAgent {
 
         const prompt = `Fix the following code issue in ${issue.file}: "${issue.message}". Severity: ${issue.severity}. Type: ${issue.type}.${memoryContext} Ensure all unit tests pass and refactor cleanly without breaking existing behavior.`;
 
+        // Sanitize and quote prompt on Windows when shell: true is active per user instructions
+        const cliPrompt = process.platform === 'win32'
+            ? `"${prompt.replace(/[\r\n]+/g, ' ').replace(/"/g, "'")}"`
+            : prompt;
+
         this.logger.log('INFO', `Invoking standalone headless tirion CLI for issue ${issue.id}...`);
 
         try {
-            const result = execFileSync('tirion', ['--prompt', prompt], {
+            const result = execFileSync('tirion', ['--prompt', cliPrompt], {
                 cwd: this.targetRepoPath,
                 timeout: 180000,
                 encoding: 'utf-8',
