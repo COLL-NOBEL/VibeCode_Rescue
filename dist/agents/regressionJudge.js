@@ -74,7 +74,11 @@ class RegressionJudgeAgent {
             catch (gitErr) {
                 this.logger.log('ERROR', `Failed to rollback file ${issue.file}:`, gitErr);
                 try {
-                    (0, child_process_1.execFileSync)('git', ['checkout', '.'], { cwd: this.targetRepoPath, encoding: 'utf-8', shell: process.platform === 'win32' });
+                    (0, child_process_1.execFileSync)('git', ['checkout', '.'], {
+                        cwd: this.targetRepoPath,
+                        encoding: 'utf-8',
+                        shell: process.platform === 'win32'
+                    });
                 }
                 catch { }
             }
