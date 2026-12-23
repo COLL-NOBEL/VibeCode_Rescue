@@ -11,6 +11,9 @@ function subtract(a, b) {
 }
 
 function divide(a, b) {
+    if (typeof a !== 'number' || typeof b !== 'number' || b === 0) {
+        return 0;
+    }
     return a / b;
 }
 

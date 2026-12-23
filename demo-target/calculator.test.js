@@ -19,4 +19,5 @@ test('calculates discount correctly', () => {
 
 test('handles division', () => {
     expect(divide(10, 2)).toBe(5);
+    expect(divide(10, 0)).toBe(0);
 });

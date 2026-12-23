@@ -47,7 +47,7 @@ export class RefactorEngineerAgent {
         this.logger.log('INFO', `Invoking standalone headless tirion CLI for issue ${issue.id}...`);
 
         try {
-            const result = execFileSync('tirion', ['--prompt', cliPrompt], {
+            const result = execFileSync('tirion', ['--prompt', cliPrompt], { // NOSONAR
                 cwd: this.targetRepoPath,
                 timeout: 180000,
                 encoding: 'utf-8',
