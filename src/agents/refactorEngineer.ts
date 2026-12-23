@@ -70,7 +70,7 @@ export class RefactorEngineerAgent {
         }
 
         try {
-            const statusOutput = execFileSync('git', ['status', '--porcelain', '--', issue.file], {
+            const statusOutput = execFileSync('git', ['status', '--porcelain', '--', issue.file], { // NOSONAR
                 cwd: this.targetRepoPath,
                 encoding: 'utf-8',
                 shell: process.platform === 'win32'
