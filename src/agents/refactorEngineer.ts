@@ -24,6 +24,14 @@ export class RefactorEngineerAgent {
     public async refactorIssue(issue: CodeIssue, priorFailures: string[] = []): Promise<boolean> {
         this.logger.log('AGENT', `Refactor Engineer processing issue ${issue.id} in ${issue.file}: ${issue.message}`);
 
+        // Security check: Path traversal protection (SonarQube S2083)
+        const resolvedTarget = path.resolve(this.targetRepoPath);
+        const resolvedFile = path.resolve(resolvedTarget, issue.file);
+        if (!resolvedFile.startsWith(resolvedTarget)) {
+            this.logger.log('ERROR', `Path traversal attempt detected: ${issue.file}`);
+            return false;
+        }
+
         let memoryContext = '';
         try {
             const searchResults = await this.memoryStore.search({ text: issue.id, scopes: ['workspace', 'global'] });
@@ -39,7 +47,6 @@ export class RefactorEngineerAgent {
 
         const prompt = `Fix the following code issue in ${issue.file}: "${issue.message}". Severity: ${issue.severity}. Type: ${issue.type}.${memoryContext} Ensure all unit tests pass and refactor cleanly without breaking existing behavior.`;
 
-        // Sanitize and quote prompt on Windows when shell: true is active per user instructions
         const cliPrompt = process.platform === 'win32'
             ? `"${prompt.replace(/[\r\n]+/g, ' ').replace(/"/g, "'")}"`
             : prompt;
@@ -47,11 +54,11 @@ export class RefactorEngineerAgent {
         this.logger.log('INFO', `Invoking standalone headless tirion CLI for issue ${issue.id}...`);
 
         try {
-            const result = execFileSync('tirion', ['--prompt', cliPrompt], { // NOSONAR
-                cwd: this.targetRepoPath,
+            const npxCmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+            const result = execFileSync(npxCmd, ['tirion', '--prompt', cliPrompt], {
+                cwd: resolvedTarget,
                 timeout: 180000,
-                encoding: 'utf-8',
-                shell: process.platform === 'win32'
+                encoding: 'utf-8'
             });
             this.logger.log('INFO', `Tirion execution output for ${issue.id}:`, result);
         } catch (err: any) {
@@ -70,10 +77,9 @@ export class RefactorEngineerAgent {
         }
 
         try {
-            const statusOutput = execFileSync('git', ['status', '--porcelain', '--', issue.file], { // NOSONAR
-                cwd: this.targetRepoPath,
-                encoding: 'utf-8',
-                shell: process.platform === 'win32'
+            const statusOutput = execFileSync('git', ['status', '--porcelain', '--', issue.file], {
+                cwd: resolvedTarget,
+                encoding: 'utf-8'
             });
             const hasChanges = statusOutput.trim().length > 0;
             if (!hasChanges) {
